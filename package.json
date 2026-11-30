@@ -1,0 +1,30 @@
+{
+  "name": "community-cakes-dashboard",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "stat": "node main.ts stat",
+    "schema": "node main.ts schema",
+    "bundle": "esbuild web.ts --bundle --format=esm --outfile=web.js",
+    "dev": "npm run bundle -- --watch",
+    "check": "tsc",
+    "test": "node --test \"lib/*_test.ts\"",
+    "fmt": "biome format --write main.ts web.ts lib",
+    "lint": "biome lint main.ts web.ts lib"
+  },
+  "dependencies": {
+    "htm": "3.1.1",
+    "preact": "10.27.2",
+    "yaml": "^2.9.1",
+    "zod": "4.4.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.8",
+    "@types/node": "^24.10.1",
+    "esbuild": "^0.27.0",
+    "typescript": "~5.9.3"
+  }
+}

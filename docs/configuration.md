@@ -156,7 +156,7 @@ its own `working_directory`.
 Regenerate the schema after changing `lib/community_types.ts`:
 
 ```sh
-deno task schema
+npm run schema
 ```
 
 The generated file is `resources/repos.schema.json`.

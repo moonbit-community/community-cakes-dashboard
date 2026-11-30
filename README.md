@@ -19,7 +19,7 @@ commands, skip rules, environment overrides, and multi-module repositories.
 Validate and refresh the JSON schema after changing config types:
 
 ```sh
-deno task schema
+npm run schema
 ```
 
 ## Collect Data
@@ -27,7 +27,7 @@ deno task schema
 Run the collector for the current host OS or an explicit OS id:
 
 ```sh
-deno run -A main.ts stat --config resources/repos.yaml --os linux-x64
+npm run stat -- --config resources/repos.yaml --os linux-x64
 ```
 
 Output is written to `data/community/<os>/data.jsonl`; logs are written under `data/community/<os>/logs/`.
@@ -37,7 +37,7 @@ Output is written to `data/community/<os>/data.jsonl`; logs are written under `d
 Build the static frontend:
 
 ```sh
-deno task bundle
+npm run bundle
 ```
 
 Then serve the directory with any static file server and open `index.html`.
@@ -69,10 +69,13 @@ Check `generated_at` to confirm that the files are from today.
 
 ## Development
 
+Install Node.js 24 and the locked npm dependencies before running the project commands:
+
 ```sh
-deno task fmt
-deno task lint
-deno task check
-deno task test
-deno task schema
+npm ci
+npm run fmt
+npm run lint
+npm run check
+npm test
+npm run schema
 ```

@@ -29,18 +29,22 @@ jobs:
           - id: windows-x64
             runner: windows-latest
             mode: host
-    env: 
+    env:
       OS_PLATFORM: ${{ matrix.os.runner }}
-    
+
     runs-on: ${{ matrix.os.runner }}
     steps:
       - uses: actions/checkout@v5
 
-      - uses: denoland/setup-deno@v2
-        if: ${{ matrix.os.mode == 'host' }}
+      - uses: actions/setup-node@v6
         with:
-          deno-version: v2.9.8
-          
+          node-version-file: .node-version
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
       - name: Setup MSVC
         if: ${{ runner.os == 'Windows' }}
         uses: ilammy/msvc-dev-cmd@v1
@@ -70,13 +74,13 @@ jobs:
         if: ${{ matrix.os.mode == 'host' && runner.os != 'Windows' }}
         run: |
           node -p "process.arch"
-          node -p "v8.getHeapStatistics()"
+          node -p "require('node:v8').getHeapStatistics()"
 
       - name: Collect on host runner
         if: ${{ matrix.os.mode == 'host' }}
         shell: bash
         run: |
-          deno run -A main.ts stat \
+          npm run stat -- \
             --config resources/repos.yaml \
             --os ${{ matrix.os.id }} \
             --out-dir data/community/${{ matrix.os.id }} \
@@ -96,9 +100,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: denoland/setup-deno@v2
+      - uses: actions/setup-node@v6
         with:
-          deno-version: v2.9.8
+          node-version-file: .node-version
+          cache: npm
+
+      - run: npm ci
 
       - uses: actions/download-artifact@v4
         with:
@@ -112,7 +119,7 @@ jobs:
           cp -r artifacts/community-windows-x64/* data/community/windows-x64/
 
       - name: Bundle web
-        run: deno task bundle
+        run: npm run bundle
 
       - name: Prepare publish directory
         run: |

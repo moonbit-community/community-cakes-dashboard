@@ -1,22 +1,23 @@
-import * as yaml from '@std/yaml';
+import { readFile } from 'node:fs/promises';
+import { parse } from 'yaml';
 import {
-  CommandsConfig,
-  CommandSpec,
-  CommunityBackend,
   communityBackends,
-  CommunityOS,
   communityOses,
-  CommunityStep,
-  CommunityTask,
-  DefaultsConfig,
-  EffectiveCommandSpec,
-  ExpandedCommand,
-  MatrixConfig,
-  MatrixExclude,
-  OverrideConfig,
-  RepoConfig,
-  ReposConfig,
   ReposConfigSchema,
+  type CommandsConfig,
+  type CommandSpec,
+  type CommunityBackend,
+  type CommunityOS,
+  type CommunityStep,
+  type CommunityTask,
+  type DefaultsConfig,
+  type EffectiveCommandSpec,
+  type ExpandedCommand,
+  type MatrixConfig,
+  type MatrixExclude,
+  type OverrideConfig,
+  type RepoConfig,
+  type ReposConfig,
 } from './community_types.ts';
 
 type NormalizedMatrix = {
@@ -53,11 +54,12 @@ function normalizeRelativePath(path: string | undefined): string {
 }
 
 export function getCurrentCommunityOS(): CommunityOS {
-  if (Deno.build.os === 'linux' && Deno.build.arch === 'x86_64') return 'linux-x64';
-  if (Deno.build.os === 'windows' && Deno.build.arch === 'x86_64') return 'windows-x64';
-  if (Deno.build.os === 'darwin' && Deno.build.arch === 'aarch64') return 'macos-arm64';
+  const { platform, arch } = process;
+  if (platform === 'linux' && arch === 'x64') return 'linux-x64';
+  if (platform === 'win32' && arch === 'x64') return 'windows-x64';
+  if (platform === 'darwin' && arch === 'arm64') return 'macos-arm64';
 
-  throw new Error(`Unsupported community health OS/arch: ${Deno.build.os}/${Deno.build.arch}`);
+  throw new Error(`Unsupported community health OS/arch: ${platform}/${arch}`);
 }
 
 function mergeMatrix(base: NormalizedMatrix, override?: MatrixConfig): NormalizedMatrix {
@@ -277,8 +279,8 @@ function getModuleConfigs(
 }
 
 export async function loadReposConfig(filePath: string): Promise<ReposConfig> {
-  const content = await Deno.readTextFile(filePath);
-  const parsed = ReposConfigSchema.parse(yaml.parse(content));
+  const content = await readFile(filePath, 'utf8');
+  const parsed = ReposConfigSchema.parse(parse(content));
   const repos: Record<string, RepoConfig> = {};
 
   for (const [link, repo] of Object.entries(parsed.repos)) {

@@ -1,7 +1,5 @@
-import { useEffect, useMemo, useState } from 'npm:preact@10.27.2/hooks';
-import { html, render } from 'npm:htm@3.1.1/preact';
-import { TextLineStream } from '@std/streams/text-line-stream';
-import { JsonParseStream } from '@std/json/parse-stream';
+import { html, render } from 'htm/preact';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { CommunityMetadata, CommunityResultRecord, CommunityStatus } from './lib/community_types.ts';
 
 const OSES = ['linux-x64', 'macos-arm64', 'windows-x64'] as const;
@@ -287,19 +285,30 @@ async function readJsonl(
     return { metadata: null, results: [] };
   }
 
+  let partialLine = '';
   const reader = response.body
     .pipeThrough(new TextDecoderStream())
-    .pipeThrough(new TextLineStream())
-    .pipeThrough(new JsonParseStream())
+    .pipeThrough(new TransformStream<string, unknown>({
+      transform(chunk, controller) {
+        const lines = (partialLine + chunk).split('\n');
+        partialLine = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.trim()) controller.enqueue(JSON.parse(line));
+        }
+      },
+      flush(controller) {
+        if (partialLine.trim()) controller.enqueue(JSON.parse(partialLine));
+      },
+    }))
     .getReader();
   const first = await reader.read();
-  const metadata = first.done ? null : first.value as unknown as CommunityMetadata;
+  const metadata = first.done ? null : first.value as CommunityMetadata;
   const results: CommunityResultRecord[] = [];
 
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
-    results.push(value as unknown as CommunityResultRecord);
+    results.push(value as CommunityResultRecord);
   }
 
   return { metadata, results };

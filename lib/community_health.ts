@@ -1,8 +1,10 @@
-import { join } from '@std/path/join';
-import { dirname } from '@std/path/dirname';
-import { JsonStringifyStream } from '@std/json';
+import { execFile, spawn } from 'node:child_process';
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { expandCommand, expandReposConfig, getCurrentCommunityOS, loadReposConfig } from './community_config.ts';
-import {
+import type {
   CommunityMetadata,
   CommunityOS,
   CommunityResultRecord,
@@ -21,6 +23,7 @@ const MOON_ENV = {
   MOON_NO_WORKSPACE: '1',
 } as const;
 const WARNING_LINE_PATTERN = /^Warning: \[[0-9]{4}\]/m;
+const execFileAsync = promisify(execFile);
 
 export interface CommunityStatOptions {
   config?: string;
@@ -40,14 +43,14 @@ export function hasWarningDiagnostic(output: string): boolean {
   return WARNING_LINE_PATTERN.test(output);
 }
 
-export function shouldDisableGitAutocrlf(os: typeof Deno.build.os): boolean {
-  return os === 'windows';
+export function shouldDisableGitAutocrlf(os: NodeJS.Platform): boolean {
+  return os === 'win32';
 }
 
 async function commandOutputHasWarning(paths: { stdout_path: string; stderr_path: string }): Promise<boolean> {
   const [stdout, stderr] = await Promise.all([
-    Deno.readTextFile(paths.stdout_path).catch(() => ''),
-    Deno.readTextFile(paths.stderr_path).catch(() => ''),
+    readFile(paths.stdout_path, 'utf8').catch(() => ''),
+    readFile(paths.stderr_path, 'utf8').catch(() => ''),
   ]);
   return hasWarningDiagnostic(stdout) || hasWarningDiagnostic(stderr);
 }
@@ -68,37 +71,24 @@ function isResourceIntensiveGroup(tasks: CommunityTask[]): boolean {
 }
 
 async function runGit(args: string[], cwd: string): Promise<string> {
-  const process = new Deno.Command('git', {
-    args,
-    cwd,
-    stdout: 'piped',
-    stderr: 'piped',
-  });
-  const { code, stdout, stderr } = await process.output();
-  const stdoutText = new TextDecoder().decode(stdout).trim();
-  if (code !== 0) {
-    const stderrText = new TextDecoder().decode(stderr).trim();
-    throw new Error(`git ${args.join(' ')} failed with exit code ${code}${stderrText ? `: ${stderrText}` : ''}`);
-  }
-  return stdoutText;
+  const { stdout } = await execFileAsync('git', args, { cwd });
+  return stdout.trim();
 }
 
 export async function getDashboardCommitSha(): Promise<string | undefined> {
-  const githubSha = Deno.env.get('GITHUB_SHA')?.trim();
+  const githubSha = process.env.GITHUB_SHA?.trim();
   if (githubSha) return githubSha;
 
   try {
-    return await runGit(['rev-parse', 'HEAD'], Deno.cwd());
+    return await runGit(['rev-parse', 'HEAD'], process.cwd());
   } catch {
     return undefined;
   }
 }
 
 async function cloneRepo(task: CommunityTask, repoDir: string, workdir: string): Promise<string> {
-  await runGit(['clone', '--depth', '1', '-b', task.branch, task.repo, repoDir], workdir);
-  if (shouldDisableGitAutocrlf(Deno.build.os)) {
-    await runGit(['config', '--global', 'core.autocrlf', 'false'], repoDir);
-  }
+  const config = shouldDisableGitAutocrlf(process.platform) ? ['-c', 'core.autocrlf=false'] : [];
+  await runGit(['clone', ...config, '--depth', '1', '-b', task.branch, task.repo, repoDir], workdir);
   return await runGit(['rev-parse', 'HEAD'], repoDir);
 }
 
@@ -107,7 +97,7 @@ async function makeLogPaths(
   task: CommunityTask,
   step: CommunityStep,
 ): Promise<{ stdout_path: string; stderr_path: string }> {
-  await Deno.mkdir(join(dataDir, 'logs'), { recursive: true });
+  await mkdir(join(dataDir, 'logs'), { recursive: true });
   const hash = await sha256Hex([
     task.repo,
     task.branch,
@@ -164,17 +154,9 @@ async function writeFailureLog(
   message: string,
 ): Promise<{ stdout_path: string; stderr_path: string }> {
   const paths = await makeLogPaths(dataDir, task, step);
-  await Deno.writeTextFile(paths.stdout_path, '');
-  await Deno.writeTextFile(paths.stderr_path, message);
+  await writeFile(paths.stdout_path, '');
+  await writeFile(paths.stderr_path, message);
   return paths;
-}
-
-function shellCommandArgs(shell: string): { command: string; args: string[] } {
-  if (Deno.build.os === 'windows') {
-    return { command: 'cmd', args: ['/d', '/s', '/c', shell] };
-  }
-
-  return { command: 'sh', args: ['-c', shell] };
 }
 
 async function runExpandedCommand(
@@ -186,57 +168,44 @@ async function runExpandedCommand(
   stderrPath: string,
 ): Promise<ProcessResult> {
   const started = performance.now();
-  const signal = new AbortController();
-  let timedOut = false;
-  const timeout = setTimeout(() => {
-    timedOut = true;
-    signal.abort();
-  }, timeoutSeconds * 1000);
-
-  const command = Array.isArray(expandedCommand)
-    ? { command: expandedCommand[0], args: expandedCommand.slice(1) }
-    : shellCommandArgs(expandedCommand);
+  const shell = typeof expandedCommand === 'string';
+  const [command, ...args] = shell ? [expandedCommand] : expandedCommand;
 
   try {
-    using stdoutFile = await Deno.open(stdoutPath, { create: true, write: true, truncate: true });
-    using stderrFile = await Deno.open(stderrPath, { create: true, write: true, truncate: true });
-    const process = new Deno.Command(command.command, {
-      args: command.args,
+    await using stdoutFile = await open(stdoutPath, 'w');
+    await using stderrFile = await open(stderrPath, 'w');
+    const child = spawn(command, args, {
       cwd,
-      env: { ...MOON_ENV, ...env },
-      signal: signal.signal,
-      stdout: 'piped',
-      stderr: 'piped',
+      env: { ...process.env, ...MOON_ENV, ...env },
+      shell,
+      stdio: ['inherit', stdoutFile.fd, stderrFile.fd],
     });
-    const child = process.spawn();
-    const stdoutTask = child.stdout.pipeTo(stdoutFile.writable);
-    const stderrTask = child.stderr.pipeTo(stderrFile.writable);
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = child.kill('SIGKILL');
+    }, timeoutSeconds * 1000);
 
     try {
-      const status = await child.status;
-      await Promise.all([stdoutTask, stderrTask]);
+      const code = await new Promise<number | null>((resolve, reject) => {
+        child.once('close', resolve);
+        child.once('error', reject);
+      });
       return {
-        success: status.success,
-        exit_code: status.code,
+        success: code === 0 && !timedOut,
+        exit_code: code ?? undefined,
         elapsed: Math.round((performance.now() - started) / 10) / 100,
+        reason: timedOut ? `Command timed out after ${timeoutSeconds} seconds.` : undefined,
       };
-    } catch (error) {
-      await Promise.allSettled([stdoutTask, stderrTask]);
-      return {
-        success: false,
-        elapsed: Math.round((performance.now() - started) / 10) / 100,
-        reason: timedOut ? `Command timed out after ${timeoutSeconds} seconds.` : String(error),
-      };
+    } finally {
+      clearTimeout(timeout);
     }
   } catch (error) {
-    await Deno.writeTextFile(stderrPath, error instanceof Error ? error.message : String(error)).catch(() => {});
+    await writeFile(stderrPath, error instanceof Error ? error.message : String(error)).catch(() => {});
     return {
       success: false,
       elapsed: Math.round((performance.now() - started) / 10) / 100,
-      reason: timedOut ? `Command timed out after ${timeoutSeconds} seconds.` : String(error),
+      reason: String(error),
     };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -346,7 +315,7 @@ async function cloneFailureRecords(
 async function executeRepoGroup(dataDir: string, tasks: CommunityTask[]): Promise<CommunityResultRecord[]> {
   if (tasks.length === 0) return [];
 
-  const tmp = await Deno.makeTempDir();
+  const tmp = await mkdtemp(join(tmpdir(), 'community-cakes-'));
   const repoDir = join(tmp, 'repo');
 
   try {
@@ -370,7 +339,7 @@ async function executeRepoGroup(dataDir: string, tasks: CommunityTask[]): Promis
     }
     return records;
   } finally {
-    await Deno.remove(tmp, { recursive: true }).catch(() => {});
+    await rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -385,7 +354,7 @@ export async function communityStat(
   const excludedResult = tasks.filter((task) => task.excluded).flatMap(excludedRecords);
   const groups = groupTasks(executableTasks);
   const maxConcurrentRepos = options.maxConcurrentRepos ??
-    parseInt(Deno.env.get('MAX_CONCURRENT_REPOS') ?? String(DEFAULT_MAX_CONCURRENT_REPOS), 10);
+    parseInt(process.env.MAX_CONCURRENT_REPOS ?? String(DEFAULT_MAX_CONCURRENT_REPOS), 10);
 
   const groupedResults = await executeWithExclusiveConcurrency(
     groups.map((group) => ({
@@ -399,8 +368,8 @@ export async function communityStat(
     os,
     outDir,
     metadata: {
-      runId: Deno.env.get('GITHUB_ACTION_RUN_ID') || '0',
-      runNumber: Deno.env.get('GITHUB_ACTION_RUN_NUMBER') || '0',
+      runId: process.env.GITHUB_ACTION_RUN_ID || '0',
+      runNumber: process.env.GITHUB_ACTION_RUN_NUMBER || '0',
       generated_at: new Date().toISOString(),
       dashboard_commit_sha: await getDashboardCommitSha(),
       toolchainVersion: await getMoonVersion(),
@@ -414,14 +383,12 @@ export async function writeCommunityJsonl(
   metadata: CommunityMetadata,
   records: CommunityResultRecord[],
 ): Promise<void> {
-  await Deno.mkdir(dirname(path), { recursive: true });
-  using file = await Deno.open(path, {
-    create: true,
-    write: true,
-    truncate: true,
-  });
-  await ReadableStream.from([metadata, ...records])
-    .pipeThrough(new JsonStringifyStream())
-    .pipeThrough(new TextEncoderStream())
-    .pipeTo(file.writable);
+  await mkdir(dirname(path), { recursive: true });
+  function* lines() {
+    yield `${JSON.stringify(metadata)}\n`;
+    for (const record of records) {
+      yield `${JSON.stringify(record)}\n`;
+    }
+  }
+  await writeFile(path, lines());
 }

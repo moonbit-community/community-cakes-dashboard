@@ -11,10 +11,10 @@ There is no backend service in the published dashboard. The generated JSONL and 
 
 ```text
 resources/repos.yaml
-  -> deno run -A main.ts stat
+  -> npm run stat
   -> data/community/<os>/data.jsonl
   -> data/community/<os>/logs/*.log
-  -> deno task bundle
+  -> npm run bundle
   -> index.html + web.js
 ```
 

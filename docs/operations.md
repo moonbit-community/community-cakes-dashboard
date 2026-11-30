@@ -6,14 +6,16 @@ This guide covers day-to-day operation of Community Cakes Dashboard.
 
 Requirements:
 
-- Deno 2.x
+- Node.js 24 and npm
 - Git
 - MoonBit toolchain in `PATH` for local collection
 
 Useful checks:
 
 ```sh
-deno --version
+node --version
+npm --version
+npm ci
 git --version
 moon version --all
 ```
@@ -21,12 +23,12 @@ moon version --all
 ## Common Commands
 
 ```sh
-deno task fmt
-deno task lint
-deno task check
-deno task test
-deno task schema
-deno task bundle
+npm run fmt
+npm run lint
+npm run check
+npm test
+npm run schema
+npm run bundle
 ```
 
 ## Collect Locally
@@ -34,7 +36,7 @@ deno task bundle
 Collect one OS worth of data:
 
 ```sh
-deno run -A main.ts stat \
+npm run stat -- \
   --config resources/repos.yaml \
   --os linux-x64 \
   --out-dir data/community/linux-x64
@@ -51,15 +53,15 @@ The collector writes:
 Build the static bundle:
 
 ```sh
-deno task bundle
+npm run bundle
 ```
 
 If you have no collected data yet, create empty files for all three OS ids:
 
 ```sh
-deno run -A main.ts stat --config resources/repos.yaml --os linux-x64 --out-dir data/community/linux-x64
-deno run -A main.ts stat --config resources/repos.yaml --os macos-arm64 --out-dir data/community/macos-arm64
-deno run -A main.ts stat --config resources/repos.yaml --os windows-x64 --out-dir data/community/windows-x64
+npm run stat -- --config resources/repos.yaml --os linux-x64 --out-dir data/community/linux-x64
+npm run stat -- --config resources/repos.yaml --os macos-arm64 --out-dir data/community/macos-arm64
+npm run stat -- --config resources/repos.yaml --os windows-x64 --out-dir data/community/windows-x64
 ```
 
 Serve the directory:
@@ -76,9 +78,12 @@ Open `http://127.0.0.1:8765/`.
 
 Collection jobs:
 
-- `linux-x64`: runs on `ubuntu-latest` and installs MoonBit nightly before collection
-- `macos-arm64`: runs on `macos-latest` and installs MoonBit nightly before collection
-- `windows-x64`: runs on `windows-latest` and installs MoonBit nightly before collection
+- `linux-x64`: runs on `ubuntu-latest`
+- `macos-arm64`: runs on `macos-latest`
+- `windows-x64`: runs on `windows-latest`
+
+Each collection job installs Node.js and npm dependencies, runs type checks and unit tests, then installs the
+MoonBit pre-release toolchain for collection.
 
 The publish job downloads artifacts, bundles `web.ts`, copies `index.html`, `web.js`, and `data/`, then deploys to
 GitHub Pages.
@@ -100,5 +105,4 @@ If a test is skipped unexpectedly, inspect the matching check record first. Test
 If the dashboard is blank locally, verify that `web.js` exists and that `data/community/<os>/data.jsonl` is reachable
 from the static server.
 
-If Deno cannot resolve dependencies in a sandboxed environment, rerun the command with network access or pre-populate
-the Deno cache.
+If `npm ci` cannot resolve dependencies, check that the npm registry in `package-lock.json` is reachable.

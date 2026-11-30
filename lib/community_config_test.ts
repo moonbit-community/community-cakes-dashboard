@@ -1,17 +1,13 @@
+import { deepStrictEqual, ok } from 'node:assert/strict';
+import { test } from 'node:test';
 import { expandCommand, expandReposConfig, normalizeGitHubLink } from './community_config.ts';
-import { ReposConfig } from './community_types.ts';
+import type { ReposConfig } from './community_types.ts';
 
-function assertEquals(actual: unknown, expected: unknown) {
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(`Assertion failed:\nactual: ${JSON.stringify(actual)}\nexpected: ${JSON.stringify(expected)}`);
-  }
-}
-
-Deno.test('normalizeGitHubLink removes trailing slash and git suffix', () => {
-  assertEquals(normalizeGitHubLink(' https://github.com/example/project.git/ '), 'https://github.com/example/project');
+test('normalizeGitHubLink removes trailing slash and git suffix', () => {
+  deepStrictEqual(normalizeGitHubLink(' https://github.com/example/project.git/ '), 'https://github.com/example/project');
 });
 
-Deno.test('expandReposConfig propagates repo resource_intensive flag to tasks', () => {
+test('expandReposConfig propagates repo resource_intensive flag to tasks', () => {
   const config: ReposConfig = {
     schema_version: 1,
     defaults: {
@@ -52,12 +48,12 @@ Deno.test('expandReposConfig propagates repo resource_intensive flag to tasks', 
   const heavyTasks = tasks.filter((task) => task.repo === 'https://github.com/example/heavy');
   const lightTasks = tasks.filter((task) => task.repo !== 'https://github.com/example/heavy');
 
-  assertEquals(heavyTasks.length, 4);
-  assertEquals(heavyTasks.every((task) => task.resource_intensive === true), true);
-  assertEquals(lightTasks.every((task) => task.resource_intensive === false), true);
+  deepStrictEqual(heavyTasks.length, 4);
+  deepStrictEqual(heavyTasks.every((task) => task.resource_intensive === true), true);
+  deepStrictEqual(lightTasks.every((task) => task.resource_intensive === false), true);
 });
 
-Deno.test('expandReposConfig preserves inherited command when override only sets env', () => {
+test('expandReposConfig preserves inherited command when override only sets env', () => {
   const config: ReposConfig = {
     schema_version: 1,
     defaults: {
@@ -90,13 +86,13 @@ Deno.test('expandReposConfig preserves inherited command when override only sets
 
   const [task] = expandReposConfig(config, 'linux-x64');
 
-  assertEquals(task.commands.test.argv, ['moon', 'test', '--target', '{backend}']);
-  assertEquals(task.commands.test.env, { NODE_OPTIONS: '--max-old-space-size=4096' });
-  assertEquals(task.commands.test.timeout_seconds, 1200);
-  assertEquals(task.commands.test.run_after, 'check_passed');
+  deepStrictEqual(task.commands.test.argv, ['moon', 'test', '--target', '{backend}']);
+  deepStrictEqual(task.commands.test.env, { NODE_OPTIONS: '--max-old-space-size=4096' });
+  deepStrictEqual(task.commands.test.timeout_seconds, 1200);
+  deepStrictEqual(task.commands.test.run_after, 'check_passed');
 });
 
-Deno.test('expandReposConfig applies module matrix and ordered overrides', () => {
+test('expandReposConfig applies module matrix and ordered overrides', () => {
   const config: ReposConfig = {
     schema_version: 1,
     defaults: {
@@ -150,20 +146,20 @@ Deno.test('expandReposConfig applies module matrix and ordered overrides', () =>
   };
 
   const tasks = expandReposConfig(config, 'linux-x64');
-  assertEquals(tasks.map((task) => `${task.module_path}:${task.backend}`), [
+  deepStrictEqual(tasks.map((task) => `${task.module_path}:${task.backend}`), [
     '.:wasm',
     '.:native',
     'examples/foo:wasm',
   ]);
 
   const windowsTasks = expandReposConfig(config, 'windows-x64');
-  assertEquals(windowsTasks.map((task) => `${task.module_path}:${task.backend}`), [
+  deepStrictEqual(windowsTasks.map((task) => `${task.module_path}:${task.backend}`), [
     '.:wasm',
     'examples/foo:wasm',
   ]);
 
   const windowsTasksWithExcluded = expandReposConfig(config, 'windows-x64', { includeExcluded: true });
-  assertEquals(
+  deepStrictEqual(
     windowsTasksWithExcluded.map((task) => `${task.module_path}:${task.backend}:${task.excluded === true}`),
     [
       '.:wasm:false',
@@ -172,11 +168,12 @@ Deno.test('expandReposConfig applies module matrix and ordered overrides', () =>
     ],
   );
 
-  const native = tasks.find((task) => task.backend === 'native')!;
-  assertEquals(native.repo, 'https://github.com/example/project');
-  assertEquals(native.commands.test.shell, './scripts/native-test.sh {backend}');
-  assertEquals(native.commands.test.timeout_seconds, 42);
-  assertEquals(native.commands.test.env, { NATIVE_ONLY: '1' });
+  const native = tasks.find((task) => task.backend === 'native');
+  ok(native);
+  deepStrictEqual(native.repo, 'https://github.com/example/project');
+  deepStrictEqual(native.commands.test.shell, './scripts/native-test.sh {backend}');
+  deepStrictEqual(native.commands.test.timeout_seconds, 42);
+  deepStrictEqual(native.commands.test.env, { NATIVE_ONLY: '1' });
 
   const expanded = expandCommand(native.commands.test, {
     backend: native.backend,
@@ -186,5 +183,5 @@ Deno.test('expandReposConfig applies module matrix and ordered overrides', () =>
     module: native.module_path,
     working_directory: native.commands.test.working_directory,
   });
-  assertEquals(expanded, './scripts/native-test.sh native');
+  deepStrictEqual(expanded, './scripts/native-test.sh native');
 });

@@ -2,3 +2,4 @@ data/
 web.js
 .codex
 mooncakes
+node_modules/

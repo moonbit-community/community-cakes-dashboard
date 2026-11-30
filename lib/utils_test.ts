@@ -1,16 +1,12 @@
+import { deepStrictEqual } from 'node:assert/strict';
+import { test } from 'node:test';
 import { executeWithExclusiveConcurrency } from './utils.ts';
-
-function assertEquals(actual: unknown, expected: unknown) {
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(`Assertion failed:\nactual: ${JSON.stringify(actual)}\nexpected: ${JSON.stringify(expected)}`);
-  }
-}
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-Deno.test('executeWithExclusiveConcurrency runs exclusive tasks without overlap', async () => {
+test('executeWithExclusiveConcurrency runs exclusive tasks without overlap', async () => {
   const active = new Set<string>();
   const exclusiveNames = new Set(['heavy-a', 'heavy-b']);
   const starts: string[] = [];
@@ -49,8 +45,8 @@ Deno.test('executeWithExclusiveConcurrency runs exclusive tasks without overlap'
     makeTask('heavy-b', 5),
   ], 3);
 
-  assertEquals(results, ['normal-a', 'normal-b', 'heavy-a', 'normal-c', 'heavy-b']);
-  assertEquals(starts, ['normal-a', 'normal-b', 'heavy-a', 'normal-c', 'heavy-b']);
-  assertEquals(violations, []);
-  assertEquals(maxActiveNormal > 1, true);
+  deepStrictEqual(results, ['normal-a', 'normal-b', 'heavy-a', 'normal-c', 'heavy-b']);
+  deepStrictEqual(starts, ['normal-a', 'normal-b', 'heavy-a', 'normal-c', 'heavy-b']);
+  deepStrictEqual(violations, []);
+  deepStrictEqual(maxActiveNormal > 1, true);
 });

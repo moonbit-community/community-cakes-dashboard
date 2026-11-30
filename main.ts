@@ -1,5 +1,6 @@
-import { parseArgs } from '@std/cli/parse-args';
-import { join } from '@std/path/join';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import z from 'zod';
 import { communityStat, writeCommunityJsonl } from './lib/community_health.ts';
 import { type CommunityOS, CommunityOSSchema, ReposConfigSchema } from './lib/community_types.ts';
@@ -13,7 +14,7 @@ function showHelp() {
 Community Cakes Dashboard
 
 USAGE:
-    deno run -A main.ts <SUBCOMMAND> [OPTIONS]
+    node main.ts <SUBCOMMAND> [OPTIONS]
 
 SUBCOMMANDS:
     stat             Run MoonBit nightly health checks from resources/repos.yaml
@@ -29,7 +30,7 @@ function showStatHelp() {
 Run nightly health checks
 
 USAGE:
-    deno run -A main.ts stat [OPTIONS]
+    npm run stat -- [OPTIONS]
 
 OPTIONS:
     --config <PATH>                  Path to repos.yaml [default: resources/repos.yaml]
@@ -50,42 +51,40 @@ function parseCommunityOs(value: unknown): CommunityOS | undefined {
 }
 
 function parseStatArgs(args: string[]): Cli {
-  const parsed = parseArgs(args, {
-    string: ['config', 'out-dir', 'os', 'max-concurrent-repos'],
-    boolean: ['help'],
-    alias: { h: 'help' },
+  const { values } = parseArgs({
+    args,
+    options: {
+      config: { type: 'string' },
+      'out-dir': { type: 'string' },
+      os: { type: 'string' },
+      'max-concurrent-repos': { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
   });
 
-  if (parsed.help) {
+  if (values.help) {
     showStatHelp();
-    Deno.exit(0);
+    process.exit(0);
   }
 
   return {
     subcommand: 'stat',
     options: {
-      config: parsed.config,
-      outDir: parsed['out-dir'],
-      os: parseCommunityOs(parsed.os),
-      maxConcurrentRepos: parsed['max-concurrent-repos'] ? parseInt(parsed['max-concurrent-repos'], 10) : undefined,
+      config: values.config,
+      outDir: values['out-dir'],
+      os: parseCommunityOs(values.os),
+      maxConcurrentRepos: values['max-concurrent-repos'] ? parseInt(values['max-concurrent-repos'], 10) : undefined,
     },
   };
 }
 
 function parseCli(args: string[]): Cli {
-  const parsed = parseArgs(args, {
-    boolean: ['help'],
-    alias: { h: 'help' },
-    stopEarly: true,
-  });
-
-  if (parsed.help) {
+  const [subcommand, ...rest] = args;
+  if (subcommand === '-h' || subcommand === '--help') {
     showHelp();
-    Deno.exit(0);
+    process.exit(0);
   }
 
-  const subcommand = parsed._[0]?.toString();
-  const rest = parsed._.slice(1).map(String);
   switch (subcommand) {
     case 'stat':
       return parseStatArgs(rest);
@@ -97,7 +96,7 @@ function parseCli(args: string[]): Cli {
 }
 
 try {
-  const cli = parseCli(Deno.args);
+  const cli = parseCli(process.argv.slice(2));
 
   if (cli.subcommand === 'stat') {
     const dashboard = await communityStat(cli.options);
@@ -105,8 +104,8 @@ try {
     await writeCommunityJsonl(path, dashboard.metadata, dashboard.result);
     console.log(`Wrote ${dashboard.result.length} health records to ${path}`);
   } else if (cli.subcommand === 'schema') {
-    await Deno.mkdir('resources', { recursive: true });
-    await Deno.writeTextFile(
+    await mkdir('resources', { recursive: true });
+    await writeFile(
       'resources/repos.schema.json',
       `${JSON.stringify(z.toJSONSchema(ReposConfigSchema), null, 2)}\n`,
     );
@@ -114,5 +113,5 @@ try {
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
-  Deno.exit(1);
+  process.exitCode = 1;
 }
