@@ -44,6 +44,13 @@ repos:
         - os: windows-x64
   'https://github.com/moonbitlang/x':
     branch: main
+    # Generate the test bindings without enabling arbitrary prebuild commands.
+    commands:
+      check:
+        shell: >-
+          moon tool embed --binary --name paris_tzif -i time/testdata/Europe/Paris.tzif -o time/tzif_paris_generated_wbtest.mbt &&
+          moon tool embed --binary --name pyongyang_tzif -i time/testdata/Asia/Pyongyang.tzif -o time/tzif_pyongyang_generated_wbtest.mbt &&
+          moon check --target {backend}
   'https://github.com/moonbit-community/adapton.mbt':
     branch: master
   'https://github.com/moonbit-community/Algorithms-Moonbit':
@@ -132,6 +139,10 @@ repos:
     branch: main
   'https://github.com/moonbit-community/moon_wgsl':
     branch: main
+    overrides:
+      - match: {}
+        env:
+          MOON_WORK: auto
   'https://github.com/moonbit-community/moonbit-jq':
     branch: main
   'https://github.com/moonbit-community/MoonbitBSON':
@@ -228,6 +239,10 @@ repos:
     branch: main
   'https://github.com/moonbit-community/graphviz':
     branch: main
+    overrides:
+      - match: {}
+        env:
+          MOON_WORK: auto
     resource_intensive: true
     matrix:
       backends:
@@ -278,16 +293,47 @@ repos:
         reason: 'temporarily disable'
   'https://github.com/moonbit-community/moonyacc-example-arithmetic':
     branch: main
+    commands:
+      check:
+        shell: >-
+          moonx moonbitlang/yacc@0.7.23 src/lib/parser/parser.mbty -o src/lib/parser/parser.mbt &&
+          moon check --target {backend}
   'https://github.com/moonbit-community/moon_cosmic':
     branch: master
   'https://github.com/moonbit-community/moon_cpal':
     branch: main
+    overrides:
+      - match:
+          os: [windows-x64]
+        env:
+          CL: /std:c11 /experimental:c11atomics
     resource_intensive: true
     matrix:
       backends:
         - native
     modules:
       - path: '.'
+        overrides:
+          - match:
+              os: [linux-x64]
+            commands:
+              check:
+                shell: >-
+                  sudo apt-get update &&
+                  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libasound2-dev libjack-jackd2-dev jackd2 &&
+                  moon build --target {backend}
+              test:
+                shell: |
+                  set -e
+                  export ALSA_CONFIG_PATH="$PWD/_build/alsa.conf"
+                  printf '%s\n' '</usr/share/alsa/alsa.conf>' 'pcm.!default { type null }' > "$ALSA_CONFIG_PATH"
+                  jackd --no-realtime -d dummy -r 48000 -p 256 &
+                  pid=$!
+                  trap 'kill "$pid" 2>/dev/null || true' EXIT
+                  sleep 2
+                  kill -0 "$pid"
+                  moon test --target {backend}
+                  moon run --target {backend} cmd/enumerate -q
         commands:
           check:
             shell: 'moon build --target {backend}'
@@ -347,6 +393,7 @@ repos:
         - backend: wasm
         - backend: wasm-gc
         - backend: js
+  # Current moon test includes doc tests. The standalone --doc flag was removed.
   'https://github.com/moonbit-community/sw-socket':
     branch: main
     matrix:
@@ -357,9 +404,14 @@ repos:
         - native
     commands:
       test:
-        shell: 'moon test --target {backend} && moon test --target {backend} --release && moon test --doc'
+        shell: 'moon test --target {backend} && moon test --target {backend} --release'
   'https://github.com/moonbit-community/sw-terminfo':
     branch: main
+    commands:
+      check:
+        shell: >-
+          moon tool embed --binary --name xterm256color -i src/parser/samples/xterm-256color -o src/parser/samples/xterm-256color.gen.mbt &&
+          moon check --target {backend}
   'https://github.com/moonbit-community/tar':
     branch: main
   'https://github.com/moonbit-community/tch-mbt':
